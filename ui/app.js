@@ -37,7 +37,7 @@ function opciones(sel, lista, actual) {
 }
 
 function vivo(c) {
-  return progsVivos.find((x) => x.hwnd === c.hwnd) || null
+  return progsVivos.find((x) => x.exe === c.exe && (x.hwnd === c.hwnd || !c.hwnd || !x.hwnd)) || null
 }
 
 function iconoDe(exe) {
