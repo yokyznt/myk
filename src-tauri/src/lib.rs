@@ -296,11 +296,29 @@ fn salir(app: &AppHandle) {
 async fn actualizar(app: AppHandle) {
     use tauri_plugin_updater::UpdaterExt;
     let Ok(u) = app.updater() else { return };
-    if let Ok(Some(n)) = u.check().await {
-        if n.download_and_install(|_, _| {}, || {}).await.is_ok() {
-            app.restart();
+    loop {
+        if let Ok(Some(n)) = u.check().await {
+            if let Ok(b) = n.download(|_, _| {}, || {}).await {
+                reabrir();
+                soltar(&app);
+                if n.install(b).is_ok() {
+                    app.restart();
+                }
+            }
         }
+        dormir(1800).await;
     }
+}
+
+async fn dormir(seg: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_secs(seg))).await;
+}
+
+fn reabrir() {
+    use std::os::windows::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let ps = format!("Start-Sleep 5; while (Get-Process | ? {{ $_.Name -like '*setup*' -and $_.Path -like '*Temp*' }}) {{ Start-Sleep 1 }}; Start-Sleep 2; if (-not (Get-Process myk -ErrorAction SilentlyContinue)) {{ Start-Process '{}' '--oculto' }}", exe.display());
+    let _ = std::process::Command::new("powershell").args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]).creation_flags(0x08000000 | 0x00000008).spawn();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
