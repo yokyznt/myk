@@ -17,17 +17,21 @@ pub struct Fuente {
     gan: AtomicU32,
     pico: AtomicU32,
     pub estado: AtomicU8,
+    callado: AtomicBool,
 }
 
 impl Fuente {
     pub fn nueva(id: &str, nombre: &str, gan: f32) -> Arc<Fuente> {
-        Arc::new(Fuente { id: id.into(), nombre: nombre.into(), cola: Mutex::new(VecDeque::new()), listo: AtomicBool::new(false), gan: AtomicU32::new(gan.to_bits()), pico: AtomicU32::new(0), estado: AtomicU8::new(0) })
+        Arc::new(Fuente { id: id.into(), nombre: nombre.into(), cola: Mutex::new(VecDeque::new()), listo: AtomicBool::new(false), gan: AtomicU32::new(gan.to_bits()), pico: AtomicU32::new(0), estado: AtomicU8::new(0), callado: AtomicBool::new(false) })
     }
     pub fn gan(&self) -> f32 {
         f32::from_bits(self.gan.load(Ordering::Relaxed))
     }
     pub fn poner_gan(&self, g: f32) {
         self.gan.store(g.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed)
+    }
+    pub fn callar(&self, si: bool) {
+        self.callado.store(si, Ordering::Relaxed)
     }
     pub fn tomar_pico(&self) -> f32 {
         f32::from_bits(self.pico.swap(0, Ordering::Relaxed))
@@ -53,7 +57,7 @@ impl Fuente {
             }
             self.listo.store(true, Ordering::Relaxed);
         }
-        let g = self.gan();
+        let g = if self.callado.load(Ordering::Relaxed) { 0.0 } else { self.gan() };
         let n = out.len().min(c.len());
         for (o, x) in out.iter_mut().zip(c.drain(..n)) {
             *o += x * g;
@@ -70,7 +74,7 @@ impl Fuente {
 
 pub enum Origen {
     Mic(String),
-    Programa(String),
+    Programa(String, isize),
 }
 
 pub struct Motor {
@@ -141,15 +145,28 @@ fn hilo_mic(id: String, f: Arc<Fuente>, parar: Arc<AtomicBool>) -> JoinHandle<()
     })
 }
 
-fn hilo_programa(exe: String, f: Arc<Fuente>, parar: Arc<AtomicBool>) -> JoinHandle<()> {
+fn hilo_programa(exe: String, hwnd: isize, f: Arc<Fuente>, parar: Arc<AtomicBool>) -> JoinHandle<()> {
     thread::spawn(move || {
         let _ = wasapi::initialize_mta();
         while !parar.load(Ordering::Relaxed) {
-            let pid = crate::sistema::pid_de(&exe, &crate::sistema::arbol());
-            match pid {
-                Some(pid) => match AudioClient::new_application_loopback_client(pid, true) {
+            let a = crate::sistema::arbol();
+            let raiz = crate::sistema::pid_ventana(hwnd).map(|p| crate::sistema::raiz(p, &a)).filter(|p| a.get(p).map(|x| x.1 == exe).unwrap_or(false)).or_else(|| crate::sistema::pid_de(&exe, &a));
+            match raiz {
+                Some(r) => match AudioClient::new_application_loopback_client(crate::sistema::pid_audio(r, &a), true) {
                     Ok(c) => {
-                        if capturar(c, &f, &parar, &|| crate::sistema::vivo(pid)).is_err() {
+                        let pid = crate::sistema::pid_audio(r, &a);
+                        let revisado = std::cell::Cell::new(std::time::Instant::now());
+                        let sigue = || {
+                            if !crate::sistema::vivo(r) {
+                                return false;
+                            }
+                            if revisado.get().elapsed().as_secs() < 2 {
+                                return true;
+                            }
+                            revisado.set(std::time::Instant::now());
+                            crate::sistema::pid_audio(r, &crate::sistema::arbol()) == pid
+                        };
+                        if capturar(c, &f, &parar, &sigue).is_err() {
                             f.estado.store(2, Ordering::Relaxed);
                         } else {
                             f.estado.store(0, Ordering::Relaxed);
@@ -215,7 +232,7 @@ impl Motor {
         for (o, f) in origenes {
             hilos.push(match o {
                 Origen::Mic(id) => hilo_mic(id, f.clone(), parar.clone()),
-                Origen::Programa(exe) => hilo_programa(exe, f.clone(), parar.clone()),
+                Origen::Programa(exe, hwnd) => hilo_programa(exe, hwnd, f.clone(), parar.clone()),
             });
             fuentes.push(f);
         }
