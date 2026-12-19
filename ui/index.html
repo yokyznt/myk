@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Myk</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="barra" data-tauri-drag-region>
+  <span class="marca" data-tauri-drag-region>MYK</span>
+  <span class="ver" id="ver" data-tauri-drag-region></span>
+  <div class="vent">
+    <button data-v="min" title="Minimizar"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
+    <button data-v="max" title="Maximizar"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7"/></svg></button>
+    <button data-v="cerrar" class="x" title="Cerrar"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+  </div>
+</header>
+<main>
+  <section id="aviso" class="aviso" hidden>
+    <p id="avisoTxt"></p>
+    <button id="avisoBtn" class="pildora"></button>
+  </section>
+
+  <section class="hero">
+    <button id="power" class="power" aria-pressed="false">
+      <span class="anillo"></span>
+      <span class="power-txt" id="powerTxt">APAGADO</span>
+    </button>
+    <div class="salida-med medidor" id="medSalida"></div>
+    <p class="final" id="final"></p>
+  </section>
+
+  <section class="bloque">
+    <h2>VOZ</h2>
+    <div class="fuente" data-id="mic">
+      <select id="mic"></select>
+      <div class="medidor" data-med="mic"></div>
+      <input type="range" min="0" max="200" step="1" data-vol="mic">
+    </div>
+  </section>
+
+  <section class="bloque">
+    <h2>PROGRAMAS <button id="mas" class="pildora chica">+ AGREGAR</button></h2>
+    <div id="progs"></div>
+    <p class="vacio" id="vacio">Agrega el juego, Spotify o lo que quieras que se escuche en tu micrófono.</p>
+  </section>
+
+  <section class="bloque">
+    <h2 class="plegar" id="ajTit">AJUSTES <span id="ajSigno">+</span></h2>
+    <div id="ajustes" class="fuente" hidden>
+      <label class="campo">MANDAR A
+        <select id="salida"></select>
+      </label>
+      <label class="interruptor"><input type="checkbox" id="pred"><span></span>Poner Myk como micrófono de Windows mientras está encendido</label>
+      <label class="interruptor"><input type="checkbox" id="conWin"><span></span>Abrir con Windows</label>
+      <button id="salir" class="pildora chica oscura">SALIR DE MYK</button>
+    </div>
+  </section>
+</main>
+
+<div id="hoja" class="hoja" hidden>
+  <div class="hoja-caja">
+    <div class="hoja-top">
+      <h2>ELIGE UN PROGRAMA</h2>
+      <button id="hojaX" class="pildora chica oscura">LISTO</button>
+    </div>
+    <input id="buscar" placeholder="Buscar" autocomplete="off">
+    <div id="lista" class="lista"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

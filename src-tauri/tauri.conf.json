@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Myk",
+  "version": "0.1.0",
+  "identifier": "mx.yokis.myk",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Myk",
+        "width": 440,
+        "height": 700,
+        "minWidth": 360,
+        "minHeight": 480,
+        "decorations": false,
+        "visible": false,
+        "center": true,
+        "backgroundColor": "#000000"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "languages": ["Spanish"],
+        "installMode": "currentUser",
+        "startMenuFolder": "Myk"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBMUU4MUJEQjlCOTQyQjQKUldTMFFybTV2WUVlaXBXOGZiODRTM01mZk9Wd2pXMGhnNG1pRE10YklweDJMbXhWeXhlbUlZd3gK",
+      "endpoints": ["https://github.com/yokyznt/myk/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  }
+}
