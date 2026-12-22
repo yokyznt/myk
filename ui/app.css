@@ -72,6 +72,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .quitar { width: 26px; height: 26px; border-radius: 50%; color: var(--gris); font-size: 16px; }
 .quitar:hover { background: #1d1d1d; color: var(--blanco); }
 .prog .medidor, .prog input { grid-column: 1 / -1; }
+.prog.callado .medidor, .prog.callado img, .prog.callado .ico { opacity: .35; }
 .vacio { font-size: 13px; color: var(--gris); }
 .pildora { background: var(--blanco); color: #000; border-radius: 999px; padding: 9px 16px; font: 12px SpaceMono; letter-spacing: 1px; }
 .pildora.chica { padding: 5px 11px; font-size: 11px; }
@@ -95,6 +96,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .lista { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .item { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; text-align: left; }
 .item:hover { background: #161616; }
+.item-txt { min-width: 0; display: flex; flex-direction: column; }
+.item-txt small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item.activa { background: #141414; outline: 1px solid #333; }
 .item b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item small { font: 11px SpaceMono; color: var(--gris); }
 .item .suena { color: var(--blanco); }

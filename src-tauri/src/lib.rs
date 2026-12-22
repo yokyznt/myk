@@ -14,6 +14,10 @@ pub struct ProgCfg {
     pub exe: String,
     pub nombre: String,
     pub vol: f32,
+    #[serde(default)]
+    pub hwnd: isize,
+    #[serde(default)]
+    pub titulo: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -85,9 +89,11 @@ fn arrancar(a: &mut App) {
         o.push((Origen::Mic(c.mic.clone()), Fuente::nueva("mic", &nombre_disp(&c.mic, true), c.mic_vol)));
     }
     for p in &c.programas {
-        o.push((Origen::Programa(p.exe.clone()), Fuente::nueva(&p.exe, &p.nombre, p.vol)));
+        o.push((Origen::Programa(p.exe.clone(), p.hwnd), Fuente::nueva(&p.exe, &p.nombre, p.vol)));
     }
-    a.motor = Some(Motor::iniciar(o, c.salida.clone()));
+    let m = Motor::iniciar(o, c.salida.clone());
+    callar(&m, c.activo);
+    a.motor = Some(m);
     let cab = sistema::cable();
     if let (Some(e), Some(s)) = (cab.entrada, cab.salida) {
         let def = sistema::predeterminado(true);
@@ -97,6 +103,12 @@ fn arrancar(a: &mut App) {
         } else if !a.cfg.predeterminado {
             regresar(a);
         }
+    }
+}
+
+fn callar(m: &Motor, activo: bool) {
+    for f in m.fuentes.iter().filter(|f| f.id != "mic") {
+        f.callar(!activo);
     }
 }
 
@@ -141,7 +153,7 @@ fn datos(app: AppHandle, st: Est) -> Datos {
 
 #[tauri::command]
 async fn programas() -> Vec<sistema::Prog> {
-    tauri::async_runtime::spawn_blocking(sistema::programas).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(sistema::ventanas).await.unwrap_or_default()
 }
 
 #[derive(Serialize)]
@@ -165,7 +177,7 @@ fn estado(st: Est) -> Estado {
     let a = st.lock().unwrap();
     match &a.motor {
         Some(m) => Estado {
-            activo: true,
+            activo: a.cfg.activo,
             fuentes: m.fuentes.iter().map(|f| FuenteEst { id: f.id.clone(), nombre: f.nombre.clone(), pico: f.tomar_pico(), estado: f.estado.load(Ordering::Relaxed) }).collect(),
             salida: m.salida.tomar_pico(),
             salida_estado: m.salida.estado.load(Ordering::Relaxed),
@@ -177,23 +189,19 @@ fn estado(st: Est) -> Estado {
 #[tauri::command]
 fn guardar(cfg: Cfg, st: Est) {
     let mut a = st.lock().unwrap();
-    let encendido = a.motor.is_some();
     a.cfg = Cfg { activo: a.cfg.activo, anterior: a.cfg.anterior.clone(), con_windows: a.cfg.con_windows, ..cfg };
-    if encendido {
-        arrancar(&mut a);
-    }
+    arrancar(&mut a);
     guardar_cfg(&a.cfg);
 }
 
 #[tauri::command]
 fn encender(si: bool, st: Est) -> bool {
     let mut a = st.lock().unwrap();
-    if si {
-        arrancar(&mut a);
-    } else {
-        parar(&mut a);
-    }
     a.cfg.activo = si;
+    match &a.motor {
+        Some(m) => callar(m, si),
+        None => arrancar(&mut a),
+    }
     guardar_cfg(&a.cfg);
     si
 }
@@ -288,11 +296,29 @@ fn salir(app: &AppHandle) {
 async fn actualizar(app: AppHandle) {
     use tauri_plugin_updater::UpdaterExt;
     let Ok(u) = app.updater() else { return };
-    if let Ok(Some(n)) = u.check().await {
-        if n.download_and_install(|_, _| {}, || {}).await.is_ok() {
-            app.restart();
+    loop {
+        if let Ok(Some(n)) = u.check().await {
+            if let Ok(b) = n.download(|_, _| {}, || {}).await {
+                reabrir();
+                soltar(&app);
+                if n.install(b).is_ok() {
+                    app.restart();
+                }
+            }
         }
+        dormir(1800).await;
     }
+}
+
+async fn dormir(seg: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_secs(seg))).await;
+}
+
+fn reabrir() {
+    use std::os::windows::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let ps = format!("Start-Sleep 5; while (Get-Process | ? {{ $_.Name -like '*setup*' -and $_.Path -like '*Temp*' }}) {{ Start-Sleep 1 }}; Start-Sleep 2; if (-not (Get-Process myk -ErrorAction SilentlyContinue)) {{ Start-Process '{}' '--oculto' }}", exe.display());
+    let _ = std::process::Command::new("powershell").args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]).creation_flags(0x08000000 | 0x00000008).spawn();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -304,9 +330,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(move |app| {
             let mut a = App { cfg: cargar(), motor: None };
-            if a.cfg.activo {
-                arrancar(&mut a);
-            }
+            arrancar(&mut a);
             guardar_cfg(&a.cfg);
             app.manage(Mutex::new(a));
             let abrir = MenuItem::with_id(app, "abrir", "Abrir Myk", true, None::<&str>)?;
@@ -351,4 +375,5 @@ pub fn run() {
             }
         });
 }
+
 

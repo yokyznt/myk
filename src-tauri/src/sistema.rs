@@ -44,8 +44,11 @@ pub struct Disp {
 pub struct Prog {
     pub exe: String,
     pub nombre: String,
+    pub titulo: String,
+    pub hwnd: isize,
     pub icono: String,
     pub suena: bool,
+    pub activa: bool,
 }
 
 pub fn com() {
@@ -147,11 +150,43 @@ pub fn raiz(pid: u32, a: &HashMap<u32, (u32, String)>) -> u32 {
     for _ in 0..64 {
         let Some((padre, exe)) = a.get(&p) else { break };
         match a.get(padre) {
-            Some((_, e2)) if e2 == exe && *padre != p => p = *padre,
+            Some((_, e2)) if (e2 == exe || exe == "msedgewebview2.exe") && *padre != p => p = *padre,
             _ => break,
         }
     }
     p
+}
+
+pub fn pid_audio(r: u32, a: &HashMap<u32, (u32, String)>) -> u32 {
+    let mut mejor: Option<(u32, f32)> = None;
+    if let Ok(e) = DeviceEnumerator::new() {
+        if let Ok(col) = e.get_device_collection(Direction::Render) {
+            for i in 0..col.get_nbr_devices().unwrap_or(0) {
+                let Ok(d) = col.get_device_at_index(i) else { continue };
+                let Ok(sm) = d.get_iaudiosessionmanager() else { continue };
+                let Ok(en) = sm.get_audiosessionenumerator() else { continue };
+                for j in 0..en.get_count().unwrap_or(0) {
+                    let Ok(s) = en.get_session(j) else { continue };
+                    let pid = s.get_process_id().unwrap_or(0);
+                    if pid == 0 || raiz(pid, a) != r {
+                        continue;
+                    }
+                    let pico = s.get_audiometerinformation().and_then(|m| m.get_peak_value()).unwrap_or(0.0);
+                    let mut p = pid;
+                    while let Some((padre, exe)) = a.get(&p) {
+                        match a.get(padre) {
+                            Some((_, e2)) if e2 == exe && *padre != p => p = *padre,
+                            _ => break,
+                        }
+                    }
+                    if mejor.map(|(_, k)| pico > k).unwrap_or(true) {
+                        mejor = Some((p, pico));
+                    }
+                }
+            }
+        }
+    }
+    mejor.map(|(p, _)| p).unwrap_or(r)
 }
 
 pub fn pid_de(exe: &str, a: &HashMap<u32, (u32, String)>) -> Option<u32> {
@@ -267,21 +302,39 @@ unsafe fn icono_png(ruta: &str) -> Option<Vec<u8>> {
 }
 
 unsafe extern "system" fn ventana_cb(h: HWND, l: LPARAM) -> BOOL {
-    let v = &mut *(l.0 as *mut HashSet<u32>);
-    if IsWindowVisible(h).as_bool() && GetWindowTextLengthW(h) > 0 && GetWindow(h, GW_OWNER).map(|o| o.is_invalid()).unwrap_or(true) && (GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) == 0 {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        v.insert(pid);
+    let v = &mut *(l.0 as *mut Vec<(isize, u32, String)>);
+    if IsWindowVisible(h).as_bool() && GetWindow(h, GW_OWNER).map(|o| o.is_invalid()).unwrap_or(true) && (GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) == 0 {
+        let n = GetWindowTextLengthW(h);
+        if n > 0 {
+            let mut b = vec![0u16; n as usize + 1];
+            let k = GetWindowTextW(h, &mut b);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            v.push((h.0 as isize, pid, String::from_utf16_lossy(&b[..k as usize])));
+        }
     }
     BOOL(1)
 }
 
 const OCULTOS: &[&str] = &["explorer.exe", "applicationframehost.exe", "textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "systemsettings.exe", "myk.exe", "lockapp.exe", "audiodg.exe"];
 
-pub fn programas() -> Vec<Prog> {
+pub fn pid_ventana(hwnd: isize) -> Option<u32> {
+    unsafe {
+        let h = HWND(hwnd as *mut _);
+        if hwnd == 0 || !IsWindow(Some(h)).as_bool() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (pid != 0).then_some(pid)
+    }
+}
+
+pub fn ventanas() -> Vec<Prog> {
     com();
     let a = arbol();
-    let mut sonando: HashMap<u32, bool> = HashMap::new();
+    let mut sonando: HashSet<u32> = HashSet::new();
+    let mut sesiones: Vec<u32> = Vec::new();
     if let Ok(e) = DeviceEnumerator::new() {
         if let Ok(col) = e.get_device_collection(Direction::Render) {
             for i in 0..col.get_nbr_devices().unwrap_or(0) {
@@ -291,42 +344,50 @@ pub fn programas() -> Vec<Prog> {
                 for j in 0..en.get_count().unwrap_or(0) {
                     let Ok(s) = en.get_session(j) else { continue };
                     let pid = s.get_process_id().unwrap_or(0);
+                    let pico = s.get_audiometerinformation().and_then(|m| m.get_peak_value()).unwrap_or(0.0);
                     if pid == 0 {
                         continue;
                     }
-                    let pico = s.get_audiometerinformation().and_then(|m| m.get_peak_value()).unwrap_or(0.0);
                     let r = raiz(pid, &a);
-                    let x = sonando.entry(r).or_insert(false);
-                    *x = *x || pico > 0.0005;
+                    if !sesiones.contains(&r) {
+                        sesiones.push(r);
+                    }
+                    if pico > 0.0005 {
+                        sonando.insert(r);
+                    }
                 }
             }
         }
     }
-    let mut ventanas: HashSet<u32> = HashSet::new();
+    let mut vs: Vec<(isize, u32, String)> = Vec::new();
     unsafe {
-        let _ = EnumWindows(Some(ventana_cb), LPARAM(&mut ventanas as *mut _ as isize));
+        let _ = EnumWindows(Some(ventana_cb), LPARAM(&mut vs as *mut _ as isize));
     }
-    for p in ventanas {
-        sonando.entry(raiz(p, &a)).or_insert(false);
-    }
-    let mut vistos: HashMap<String, Prog> = HashMap::new();
-    for (pid, suena) in sonando {
-        let Some((_, exe)) = a.get(&pid) else { continue };
-        if OCULTOS.contains(&exe.as_str()) {
+    let mut out = Vec::new();
+    let mut primera = true;
+    for (h, pid, titulo) in vs {
+        let r = raiz(pid, &a);
+        let Some((_, exe)) = a.get(&r) else { continue };
+        if OCULTOS.contains(&exe.as_str()) || titulo.trim().is_empty() {
             continue;
         }
-        if let Some(p) = vistos.get_mut(exe) {
-            p.suena |= suena;
+        let ruta_exe = ruta(r).unwrap_or_default();
+        let nombre = descripcion(&ruta_exe).unwrap_or_else(|| bonito(exe));
+        let ic = if ruta_exe.is_empty() { String::new() } else { icono(&ruta_exe) };
+        out.push(Prog { exe: exe.clone(), nombre, titulo, hwnd: h, icono: ic, suena: sonando.contains(&r), activa: primera });
+        primera = false;
+    }
+    for r in sesiones {
+        let Some((_, exe)) = a.get(&r) else { continue };
+        if OCULTOS.contains(&exe.as_str()) || out.iter().any(|p| &p.exe == exe) {
             continue;
         }
-        let r = ruta(pid).unwrap_or_default();
-        let nombre = descripcion(&r).unwrap_or_else(|| bonito(exe));
-        let ic = if r.is_empty() { String::new() } else { icono(&r) };
-        vistos.insert(exe.clone(), Prog { exe: exe.clone(), nombre, icono: ic, suena });
+        let ruta_exe = ruta(r).unwrap_or_default();
+        let nombre = descripcion(&ruta_exe).unwrap_or_else(|| bonito(exe));
+        let ic = if ruta_exe.is_empty() { String::new() } else { icono(&ruta_exe) };
+        out.push(Prog { exe: exe.clone(), titulo: nombre.clone(), nombre: "En segundo plano".into(), hwnd: 0, icono: ic, suena: sonando.contains(&r), activa: false });
     }
-    let mut v: Vec<Prog> = vistos.into_values().collect();
-    v.sort_by(|a, b| b.suena.cmp(&a.suena).then(a.nombre.to_lowercase().cmp(&b.nombre.to_lowercase())));
-    v
+    out
 }
 
 pub fn bonito(exe: &str) -> String {

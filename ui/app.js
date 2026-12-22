@@ -36,6 +36,10 @@ function opciones(sel, lista, actual) {
   sel.value = actual || ''
 }
 
+function vivo(c) {
+  return progsVivos.find((x) => x.exe === c.exe && (x.hwnd === c.hwnd || !c.hwnd || !x.hwnd)) || null
+}
+
 function iconoDe(exe) {
   const p = progsVivos.find((x) => x.exe === exe)
   return p ? p.icono : ''
@@ -51,7 +55,7 @@ function render() {
   $('#progs').innerHTML = cfg.programas.map((p) => `
     <div class="prog" data-id="${esc(p.exe)}">
       ${ico({ icono: iconoDe(p.exe), nombre: p.nombre })}
-      <div class="prog-nom"><b>${esc(p.nombre)}</b><small data-est></small></div>
+      <div class="prog-nom"><b>${esc((vivo(p) || p).titulo || p.nombre)}</b><small data-est></small></div>
       <button class="quitar" data-quitar="${esc(p.exe)}" title="Quitar">×</button>
       <div class="medidor" data-med="${esc(p.exe)}"></div>
       <input type="range" min="0" max="200" step="1" value="${Math.round(p.vol * 100)}" data-vol="${esc(p.exe)}">
@@ -83,7 +87,7 @@ function final() {
   const s = D.cable_salida
   const usaCable = D.cable_entrada && cfg.salida === D.cable_entrada.id
   $('#final').innerHTML = usaCable && s
-    ? (cfg.predeterminado ? 'Encendido, Windows usa <b>' + esc(s.nombre) + '</b> como micrófono. Si Discord o el juego tiene otro elegido, pon ese.' : 'En Discord o el juego elige el micrófono <b>' + esc(s.nombre) + '</b>.')
+    ? (cfg.predeterminado ? 'Tu voz siempre pasa. El botón solo calla las ventanas. Windows usa <b>' + esc(s.nombre) + '</b> como micrófono; si Discord o el juego tiene otro elegido, pon ese.' : 'Tu voz siempre pasa. El botón solo calla las ventanas. En Discord o el juego elige <b>' + esc(s.nombre) + '</b>.')
     : 'Se manda a la salida elegida en Ajustes.'
 }
 
@@ -121,7 +125,7 @@ async function activar() {
 
 function poder(on) {
   $('#power').setAttribute('aria-pressed', on)
-  $('#powerTxt').textContent = on ? 'ENCENDIDO' : 'APAGADO'
+  $('#powerTxt').textContent = on ? 'SE OYE' : 'CALLADO'
 }
 
 const textos = { 0: 'No está abierto', 1: '', 2: 'No se pudo escuchar' }
@@ -142,10 +146,7 @@ async function sondear() {
       est.classList.toggle('err', f.estado === 2)
     }
   }
-  if (!e.activo) {
-    document.querySelectorAll('[data-med]').forEach((m) => pintar(m, 0))
-    document.querySelectorAll('[data-est]').forEach((m) => { m.textContent = ''; m.classList.remove('err') })
-  }
+  document.querySelectorAll('.prog').forEach((p) => p.classList.toggle('callado', !e.activo))
 }
 
 async function abrirHoja() {
@@ -159,20 +160,23 @@ async function abrirHoja() {
 
 function lista() {
   const q = $('#buscar').value.trim().toLowerCase()
-  const l = progsVivos.filter((p) => !q || p.nombre.toLowerCase().includes(q) || p.exe.includes(q))
+  const l = progsVivos.filter((p) => !q || p.titulo.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q) || p.exe.includes(q))
   $('#lista').innerHTML = l.length ? l.map((p) => {
-    const puesto = cfg.programas.some((x) => x.exe === p.exe)
-    return `<button class="item${puesto ? ' puesto' : ''}" data-exe="${esc(p.exe)}">${ico(p)}<b>${esc(p.nombre)}</b><small class="${p.suena ? 'suena' : ''}">${puesto ? 'AGREGADO' : p.suena ? 'SONANDO' : ''}</small></button>`
-  }).join('') : '<small class="vacio">Nada abierto con ese nombre.</small>'
+    const puesto = cfg.programas.some((x) => x.exe === p.exe && (x.hwnd === p.hwnd || !x.hwnd))
+    const tag = puesto ? 'AGREGADA' : p.activa ? 'ACTIVA' : p.suena ? 'SONANDO' : ''
+    return `<button class="item${puesto ? ' puesto' : ''}${p.activa ? ' activa' : ''}" data-h="${p.hwnd}">${ico(p)}<span class="item-txt"><b>${esc(p.titulo)}</b><small>${esc(p.nombre)}</small></span><small class="${p.suena || p.activa ? 'suena' : ''}">${tag}</small></button>`
+  }).join('') : '<small class="vacio">Ninguna ventana con ese nombre.</small>'
 }
 
 $('#lista').addEventListener('click', async (ev) => {
-  const b = ev.target.closest('[data-exe]')
+  const b = ev.target.closest('[data-h]')
   if (!b) return
-  const p = progsVivos.find((x) => x.exe === b.dataset.exe)
+  const p = progsVivos.find((x) => String(x.hwnd) === b.dataset.h)
   const i = cfg.programas.findIndex((x) => x.exe === p.exe)
-  if (i >= 0) cfg.programas.splice(i, 1)
-  else cfg.programas.push({ exe: p.exe, nombre: p.nombre, vol: 1 })
+  const misma = i >= 0 && (cfg.programas[i].hwnd === p.hwnd || !cfg.programas[i].hwnd)
+  if (misma) cfg.programas.splice(i, 1)
+  else if (i >= 0) Object.assign(cfg.programas[i], { hwnd: p.hwnd, titulo: p.titulo, nombre: p.nombre })
+  else cfg.programas.push({ exe: p.exe, nombre: p.nombre, titulo: p.titulo, hwnd: p.hwnd, vol: 1 })
   lista()
   render()
   await guardar()
